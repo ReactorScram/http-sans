@@ -16,7 +16,7 @@ async fn main() -> Result<()> {
     let listener = TcpListener::bind("127.0.0.1:6767").await?;
     let mut io = Io::new(listener);
 
-    for i in 0..100 {
+    for i in 0..1_000 {
         eprintln!("Loop {i}");
 
         // Pump all write buffers
@@ -26,6 +26,10 @@ async fn main() -> Result<()> {
                 continue;
             }
             let http_peer = server.peer_mut(*id)?;
+            if http_peer.write_shutdown() {
+                io_peer.write_shutdown = true;
+                continue;
+            }
 
             io_peer.handle_write(http_peer.write_buf())?;
         }
@@ -37,32 +41,40 @@ async fn main() -> Result<()> {
             if bytes_to_read == 0 {
                 continue;
             }
-            let peer = io.peers.get_mut(id).context("io.peers.get")?;
-            if !peer.read_ready {
+            let io_peer = io.peers.get_mut(id).context("io.peers.get_mut")?;
+            if !io_peer.read_ready {
                 continue;
             }
             let mut buf = vec![0u8; bytes_to_read];
-            let bytes_read = match peer.stream.try_read(&mut buf) {
+            let bytes_read = match io_peer.stream.try_read(&mut buf) {
                 Ok(x) => x,
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                    peer.read_ready = false;
+                    io_peer.read_ready = false;
                     continue;
                 }
-                Err(e) => Err(e).context("peer.stream.try_read")?,
+                Err(e) => Err(e).context("io_peer.stream.try_read")?,
             };
             if bytes_read == 0 && !buf.is_empty() {
                 http_peer.close();
-                peer.close();
+                io_peer.close();
+                eprintln!("Closing {id}");
                 continue;
             }
             http_peer.handle_read(&buf[0..bytes_read])?;
         }
 
         server.pump_peers()?;
+        for (id, http_peer) in server.peers() {
+            if http_peer.write_shutdown() {
+                eprintln!("http_peer.write_shutdown()");
+                let io_peer = io.peers.get_mut(id).context("io.peers.get_mut")?;
+                io_peer.write_shutdown = true;
+            }
+        }
+
         io.cleanup_peers();
 
         if server.poll_anything_changed() {
-            eprintln!("poll_anything_changed wake-up");
             continue;
         }
 

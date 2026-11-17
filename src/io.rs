@@ -4,6 +4,7 @@ use crate::buffer::Buffer;
 use anyhow::{Context as _, Result};
 use std::collections::BTreeMap;
 use std::task::{Context, Poll};
+use tokio::io::AsyncWrite as _;
 use tokio::net::{TcpListener, TcpStream};
 
 pub(crate) enum Event {
@@ -16,6 +17,7 @@ pub(crate) struct Peer {
     pub(crate) read_ready: bool,
     pub(crate) writer_blocked: bool,
     pub(crate) stream: TcpStream,
+    pub(crate) write_shutdown: bool,
 }
 
 impl Peer {
@@ -25,6 +27,7 @@ impl Peer {
             read_ready: false,
             writer_blocked: false,
             stream,
+            write_shutdown: false,
         }
     }
 
@@ -81,9 +84,23 @@ impl Io {
         can_accept_peer: bool,
     ) -> Poll<Result<Event>> {
         for peer in self.peers.values_mut() {
+            if peer.write_shutdown {
+                let stream = &mut peer.stream;
+                tokio::pin!(stream);
+                eprintln!("stream.poll_shutdown");
+                match stream.poll_shutdown(cx) {
+                    Poll::Pending => {
+                        eprintln!("poll_shutdown pending");
+                    }
+                    Poll::Ready(Err(e)) => Err(e)?,
+                    Poll::Ready(Ok(())) => peer.closed = true,
+                }
+            }
+
             if !peer.writer_blocked {
                 continue;
             }
+
             match peer.stream.poll_write_ready(cx) {
                 Poll::Pending => {}
                 Poll::Ready(Err(e)) if e.kind() == std::io::ErrorKind::WouldBlock => {
@@ -92,7 +109,6 @@ impl Io {
                 Poll::Ready(Err(e)) => return Err(e).context("peer.stream.poll_write_ready")?,
                 Poll::Ready(Ok(())) => {
                     peer.writer_blocked = false;
-                    eprintln!("poll_write_ready wake-up");
                     return Poll::Ready(Ok(Event::Wake));
                 }
             }
@@ -109,7 +125,6 @@ impl Io {
                 Poll::Ready(Err(e)) => return Err(e).context("peer.stream.poll_read_ready")?,
                 Poll::Ready(Ok(())) => {
                     peer.read_ready = true;
-                    eprintln!("poll_read_ready wake-up");
                     return Poll::Ready(Ok(Event::Wake));
                 }
             }
@@ -122,7 +137,6 @@ impl Io {
                     self.client_num += 1;
                     let peer = Peer::new(stream);
                     self.peers.insert(self.client_num, peer);
-                    eprintln!("poll_accept wake-up");
                     return Poll::Ready(Ok(Event::AcceptedPeer(self.client_num)));
                 }
             }

@@ -7,6 +7,7 @@ use crate::buffer::Buffer;
 
 #[derive(Default)]
 pub struct Peer {
+    /// Peer closed connection
     closed: bool,
     // FIXME: Real HTTP state machine goes here
     got_req: bool,
@@ -15,6 +16,8 @@ pub struct Peer {
     read_buf: Buffer,
     /// Bytes to the network
     write_buf: Buffer,
+    /// We are closing connection once we drain our write buffer
+    write_shutdown: bool,
 }
 
 // FIXME
@@ -62,6 +65,10 @@ impl Peer {
     pub(crate) fn write_buf(&mut self) -> &mut Buffer {
         &mut self.write_buf
     }
+
+    pub(crate) fn write_shutdown(&self) -> bool {
+        self.write_buf.is_empty() && self.write_shutdown
+    }
 }
 
 #[derive(Default)]
@@ -85,6 +92,10 @@ impl HttpServer {
         self.peers.get_mut(&id).context("self.peers.get_mut")
     }
 
+    pub(crate) fn peers(&self) -> impl Iterator<Item = (&u64, &Peer)> {
+        self.peers.iter()
+    }
+
     pub(crate) fn peers_mut(&mut self) -> impl Iterator<Item = (&u64, &mut Peer)> {
         self.peers.iter_mut()
     }
@@ -103,8 +114,12 @@ impl HttpServer {
             peer.just_got_req = false;
             peer.got_req = true;
             self.anything_changed = true;
-            let bytes_copied = peer.enqueue_write(b":v\n");
-            ensure!(bytes_copied == 3);
+
+            let resp = b"http/1.0 200 OK\r\nconnection: close\r\n\r\n# http_sans\n\nhttp_sans is a sans-I/O HTTP server in Rust.\n\nmeow :3\n";
+
+            let bytes_copied = peer.enqueue_write(resp);
+            ensure!(bytes_copied == resp.len());
+            peer.write_shutdown = true;
         }
         Ok(())
     }
