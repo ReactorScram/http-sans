@@ -20,17 +20,18 @@ async fn main() -> Result<()> {
 
         // Pump all write buffers
         // Iterate over IO peers so that if a lot of them are blocked, we skip them quickly.
-        for (id, peer) in &mut io.peers {
-            if peer.writer_blocked {
+        for (id, io_peer) in &mut io.peers {
+            if io_peer.writer_blocked {
                 continue;
             }
-            let http_peer = server.peers.get_mut(id).context("server.peers.get")?;
-            peer.handle_write(&mut http_peer.write_buf)?;
+            let http_peer = server.peer_mut(*id)?;
+
+            io_peer.handle_write(http_peer.write_buf())?;
         }
 
         // Pump all read buffers
         // Iterate over HTTP sans-IO peers so that if a lot of them are blocked, we skip them quickly.
-        for (id, http_peer) in &mut server.peers {
+        for (id, http_peer) in server.peers_mut() {
             if !http_peer.can_read() {
                 continue;
             }

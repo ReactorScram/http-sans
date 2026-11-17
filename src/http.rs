@@ -1,6 +1,6 @@
 //! Sans-I/O HTTP server
 
-use anyhow::{Result, ensure};
+use anyhow::{Context as _, Result, ensure};
 use std::collections::{BTreeMap, VecDeque};
 use std::io::Write as _;
 
@@ -11,7 +11,7 @@ pub struct HttpPeer {
     got_req: bool,
     just_got_req: bool,
     read_buf: VecDeque<u8>,
-    pub(crate) write_buf: VecDeque<u8>,
+    write_buf: VecDeque<u8>,
 }
 
 impl HttpPeer {
@@ -46,12 +46,16 @@ impl HttpPeer {
         ensure!(bytes_copied == buf.len());
         Ok(())
     }
+
+    pub(crate) fn write_buf(&mut self) -> &mut VecDeque<u8> {
+        &mut self.write_buf
+    }
 }
 
 #[derive(Default)]
 pub struct HttpServer {
     anything_changed: bool,
-    pub(crate) peers: BTreeMap<u64, HttpPeer>,
+    peers: BTreeMap<u64, HttpPeer>,
 }
 
 impl HttpServer {
@@ -63,6 +67,14 @@ impl HttpServer {
 
     pub(crate) fn can_accept_peer(&self) -> bool {
         self.peers.len() < 8
+    }
+
+    pub(crate) fn peer_mut(&mut self, id: u64) -> Result<&mut HttpPeer> {
+        self.peers.get_mut(&id).context("self.peers.get_mut")
+    }
+
+    pub(crate) fn peers_mut(&mut self) -> impl Iterator<Item = (&u64, &mut HttpPeer)> {
+        self.peers.iter_mut()
     }
 
     pub(crate) fn poll_anything_changed(&mut self) -> bool {
