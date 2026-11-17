@@ -1,7 +1,7 @@
 //! Sans-I/O HTTP server
 
 use anyhow::{Context as _, Result, ensure};
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::BTreeMap;
 
 use crate::buffer::Buffer;
 
@@ -17,10 +17,19 @@ pub struct Peer {
     write_buf: Buffer,
 }
 
+// FIXME
 const READ_BUF_CAPACITY: usize = 1_024;
 const WRITE_BUF_CAPACITY: usize = 1_024;
 
+// https://stackoverflow.com/a/35907071
+fn find_subsequence(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    haystack
+        .windows(needle.len())
+        .position(|window| window == needle)
+}
+
 impl Peer {
+    // FIXME
     pub(crate) fn can_read(&self) -> usize {
         READ_BUF_CAPACITY - self.read_buf.len()
     }
@@ -40,7 +49,10 @@ impl Peer {
 
     pub(crate) fn handle_read(&mut self, buf: &[u8]) -> Result<()> {
         let bytes_copied = self.read_buf.write(buf);
-        if bytes_copied > 0 && !self.got_req {
+        if bytes_copied > 0
+            && !self.got_req
+            && find_subsequence(self.read_buf.as_slice(), b"\r\n\r\n").is_some()
+        {
             self.just_got_req = true;
         }
         ensure!(bytes_copied == buf.len());

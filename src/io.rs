@@ -1,8 +1,8 @@
 //! IO layer for driving the sans-IO HTTP
 
 use crate::buffer::Buffer;
-use anyhow::{Context as _, Result, ensure};
-use std::collections::{BTreeMap, VecDeque};
+use anyhow::{Context as _, Result};
+use std::collections::BTreeMap;
 use std::task::{Context, Poll};
 use tokio::net::{TcpListener, TcpStream};
 
