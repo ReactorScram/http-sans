@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::io::Write as _;
 
 #[derive(Default)]
-pub struct HttpPeer {
+pub struct Peer {
     closed: bool,
     // FIXME: Real HTTP state machine goes here
     got_req: bool,
@@ -14,7 +14,7 @@ pub struct HttpPeer {
     write_buf: VecDeque<u8>,
 }
 
-impl HttpPeer {
+impl Peer {
     pub(crate) fn can_read(&self) -> bool {
         self.read_buf.len() < 1_024
     }
@@ -55,13 +55,13 @@ impl HttpPeer {
 #[derive(Default)]
 pub struct HttpServer {
     anything_changed: bool,
-    peers: BTreeMap<u64, HttpPeer>,
+    peers: BTreeMap<u64, Peer>,
 }
 
 impl HttpServer {
     pub(crate) fn handle_new_peer(&mut self, id: u64) -> Result<()> {
         eprintln!("New peer {id}");
-        self.peers.insert(id, HttpPeer::default());
+        self.peers.insert(id, Peer::default());
         Ok(())
     }
 
@@ -69,11 +69,11 @@ impl HttpServer {
         self.peers.len() < 8
     }
 
-    pub(crate) fn peer_mut(&mut self, id: u64) -> Result<&mut HttpPeer> {
+    pub(crate) fn peer_mut(&mut self, id: u64) -> Result<&mut Peer> {
         self.peers.get_mut(&id).context("self.peers.get_mut")
     }
 
-    pub(crate) fn peers_mut(&mut self) -> impl Iterator<Item = (&u64, &mut HttpPeer)> {
+    pub(crate) fn peers_mut(&mut self) -> impl Iterator<Item = (&u64, &mut Peer)> {
         self.peers.iter_mut()
     }
 

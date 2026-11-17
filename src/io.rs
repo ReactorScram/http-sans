@@ -10,14 +10,14 @@ pub(crate) enum Event {
     Wake,
 }
 
-pub(crate) struct IoPeer {
+pub(crate) struct Peer {
     closed: bool,
     pub(crate) read_ready: bool,
     pub(crate) writer_blocked: bool,
     pub(crate) stream: TcpStream,
 }
 
-impl IoPeer {
+impl Peer {
     fn new(stream: TcpStream) -> Self {
         Self {
             closed: false,
@@ -61,7 +61,7 @@ impl IoPeer {
 pub(crate) struct Io {
     listener: TcpListener,
     client_num: u64,
-    pub(crate) peers: BTreeMap<u64, IoPeer>,
+    pub(crate) peers: BTreeMap<u64, Peer>,
 }
 
 impl Io {
@@ -122,7 +122,7 @@ impl Io {
                 Poll::Pending => {}
                 Poll::Ready((stream, _)) => {
                     self.client_num += 1;
-                    let peer = IoPeer::new(stream);
+                    let peer = Peer::new(stream);
                     self.peers.insert(self.client_num, peer);
                     eprintln!("poll_accept wake-up");
                     return Poll::Ready(Ok(Event::AcceptedPeer(self.client_num)));
