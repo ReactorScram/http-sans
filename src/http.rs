@@ -8,13 +8,17 @@ use std::io::Write as _;
 pub struct HttpPeer {
     closed: bool,
     // FIXME: Real HTTP state machine goes here
-    pub(crate) got_req: bool,
-    pub(crate) just_got_req: bool,
-    pub(crate) read_buf: VecDeque<u8>,
+    got_req: bool,
+    just_got_req: bool,
+    read_buf: VecDeque<u8>,
     pub(crate) write_buf: VecDeque<u8>,
 }
 
 impl HttpPeer {
+    pub(crate) fn can_read(&self) -> bool {
+        self.read_buf.len() < 1_024
+    }
+
     pub(crate) fn close(&mut self) {
         self.closed = true;
     }
@@ -32,6 +36,15 @@ impl HttpPeer {
             .expect("write_buf should never fail a write");
         assert_eq!(bytes_written, buf.len());
         buf.len()
+    }
+
+    pub(crate) fn handle_read(&mut self, buf: &[u8]) -> Result<()> {
+        let bytes_copied = self.read_buf.write(buf)?;
+        if bytes_copied > 0 && !self.got_req {
+            self.just_got_req = true;
+        }
+        ensure!(bytes_copied == buf.len());
+        Ok(())
     }
 }
 
