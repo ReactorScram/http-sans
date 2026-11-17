@@ -5,6 +5,10 @@ use std::io::Write as _;
 use std::task::{Context, Poll};
 use tokio::net::{TcpListener, TcpStream};
 
+mod http;
+
+use http::HttpServer;
+
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<()> {
     let mut server = HttpServer::default();
@@ -14,7 +18,6 @@ async fn main() -> Result<()> {
 
     for i in 0..100 {
         eprintln!("Loop {i}");
-        let mut anything_changed = false;
 
         // Pump all write buffers
         // Iterate over IO peers so that if a lot of them are blocked, we skip them quickly.
@@ -55,18 +58,15 @@ async fn main() -> Result<()> {
             ensure!(bytes_copied == buf.len());
 
             if !http_peer.got_req {
-                http_peer.got_req = true;
-                assert_eq!(http_peer.enqueue_write(b":V\n"), 3);
-                anything_changed = true;
+                http_peer.just_got_req = true;
             }
         }
 
-        // Garbage-collect closed peers
-        server.peers.retain(|_, peer| !peer.closed);
+        server.pump_peers()?;
         io.peers.retain(|_, peer| !peer.closed);
 
-        if anything_changed {
-            eprintln!("anything_changed wake-up");
+        if server.poll_anything_changed() {
+            eprintln!("poll_anything_changed wake-up");
             continue;
         }
 
@@ -210,51 +210,5 @@ impl Io {
         }
 
         Poll::Pending
-    }
-}
-
-#[derive(Default)]
-struct HttpPeer {
-    closed: bool,
-    // FIXME: Real HTTP state machine goes here
-    got_req: bool,
-    read_buf: VecDeque<u8>,
-    write_buf: VecDeque<u8>,
-}
-
-impl HttpPeer {
-    fn close(&mut self) {
-        self.closed = true;
-    }
-
-    fn enqueue_write(&mut self, buf: &[u8]) -> usize {
-        let bytes_available = 1_024 - self.write_buf.len();
-        // FIXME
-        if buf.len() > bytes_available {
-            return 0;
-        }
-        let bytes_written = self
-            .write_buf
-            .write(buf)
-            .expect("write_buf should never fail a write");
-        assert_eq!(bytes_written, buf.len());
-        buf.len()
-    }
-}
-
-#[derive(Default)]
-struct HttpServer {
-    peers: BTreeMap<u64, HttpPeer>,
-}
-
-impl HttpServer {
-    fn handle_new_peer(&mut self, id: u64) -> Result<()> {
-        eprintln!("New peer {id}");
-        self.peers.insert(id, HttpPeer::default());
-        Ok(())
-    }
-
-    fn can_accept_peer(&self) -> bool {
-        self.peers.len() < 8
     }
 }
