@@ -2,7 +2,8 @@
 
 use anyhow::{Context as _, Result, ensure};
 use std::collections::{BTreeMap, VecDeque};
-use std::io::Write as _;
+
+use crate::buffer::Buffer;
 
 #[derive(Default)]
 pub struct Peer {
@@ -10,13 +11,18 @@ pub struct Peer {
     // FIXME: Real HTTP state machine goes here
     got_req: bool,
     just_got_req: bool,
-    read_buf: VecDeque<u8>,
-    write_buf: VecDeque<u8>,
+    /// Bytes from the network
+    read_buf: Buffer,
+    /// Bytes to the network
+    write_buf: Buffer,
 }
 
+const READ_BUF_CAPACITY: usize = 1_024;
+const WRITE_BUF_CAPACITY: usize = 1_024;
+
 impl Peer {
-    pub(crate) fn can_read(&self) -> bool {
-        self.read_buf.len() < 1_024
+    pub(crate) fn can_read(&self) -> usize {
+        READ_BUF_CAPACITY - self.read_buf.len()
     }
 
     pub(crate) fn close(&mut self) {
@@ -25,21 +31,15 @@ impl Peer {
 
     #[must_use]
     fn enqueue_write(&mut self, buf: &[u8]) -> usize {
-        let bytes_available = 1_024 - self.write_buf.len();
-        // FIXME
-        if buf.len() > bytes_available {
-            return 0;
-        }
-        let bytes_written = self
-            .write_buf
-            .write(buf)
-            .expect("write_buf should never fail a write");
-        assert_eq!(bytes_written, buf.len());
-        buf.len()
+        let bytes_available = WRITE_BUF_CAPACITY - self.write_buf.len();
+        let bytes_to_write = std::cmp::min(buf.len(), bytes_available);
+        let bytes_written = self.write_buf.write(&buf[0..bytes_to_write]);
+        assert_eq!(bytes_written, bytes_to_write);
+        bytes_to_write
     }
 
     pub(crate) fn handle_read(&mut self, buf: &[u8]) -> Result<()> {
-        let bytes_copied = self.read_buf.write(buf)?;
+        let bytes_copied = self.read_buf.write(buf);
         if bytes_copied > 0 && !self.got_req {
             self.just_got_req = true;
         }
@@ -47,7 +47,7 @@ impl Peer {
         Ok(())
     }
 
-    pub(crate) fn write_buf(&mut self) -> &mut VecDeque<u8> {
+    pub(crate) fn write_buf(&mut self) -> &mut Buffer {
         &mut self.write_buf
     }
 }

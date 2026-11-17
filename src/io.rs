@@ -1,5 +1,6 @@
 //! IO layer for driving the sans-IO HTTP
 
+use crate::buffer::Buffer;
 use anyhow::{Context as _, Result, ensure};
 use std::collections::{BTreeMap, VecDeque};
 use std::task::{Context, Poll};
@@ -47,13 +48,10 @@ impl Peer {
         }
     }
 
-    pub(crate) fn handle_write(&mut self, buf: &mut VecDeque<u8>) -> Result<()> {
-        let (slice_1, slice_2) = buf.as_slices();
-        let bytes_written = self.try_write(slice_1)? + self.try_write(slice_2)?;
-        ensure!(bytes_written <= buf.len());
-        for _ in 0..bytes_written {
-            buf.pop_front();
-        }
+    pub(crate) fn handle_write(&mut self, buf: &mut Buffer) -> Result<()> {
+        let slice = buf.as_slice();
+        let bytes_written = self.try_write(slice)?;
+        buf.advance(bytes_written);
         Ok(())
     }
 }

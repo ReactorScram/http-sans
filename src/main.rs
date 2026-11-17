@@ -2,6 +2,7 @@ use anyhow::{Context as _, Result};
 use std::future::poll_fn;
 use tokio::net::TcpListener;
 
+mod buffer;
 mod http;
 mod io;
 
@@ -32,14 +33,15 @@ async fn main() -> Result<()> {
         // Pump all read buffers
         // Iterate over HTTP sans-IO peers so that if a lot of them are blocked, we skip them quickly.
         for (id, http_peer) in server.peers_mut() {
-            if !http_peer.can_read() {
+            let bytes_to_read = http_peer.can_read();
+            if bytes_to_read == 0 {
                 continue;
             }
             let peer = io.peers.get_mut(id).context("io.peers.get")?;
             if !peer.read_ready {
                 continue;
             }
-            let mut buf = vec![0u8; 1_024];
+            let mut buf = vec![0u8; bytes_to_read];
             let bytes_read = match peer.stream.try_read(&mut buf) {
                 Ok(x) => x,
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
